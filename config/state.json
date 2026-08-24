@@ -2,8 +2,38 @@
   "published_topics": [
     "the construction of the Eiffel Tower",
     "the construction of the Golden Gate Bridge",
-    "the Dust Bowl migration"
+    "the Dust Bowl migration",
+    "the first heart transplant"
   ],
-  "topic_cursor": 37,
-  "skipped_topics": {}
+  "topic_cursor": 38,
+  "skipped_topics": {
+    "the Montgolfier brothers' first balloon flight": {
+      "reason": "Long-form generation word-count QC failed: 2813 words",
+      "at": "2026-08-24T04:09:02.263206+00:00"
+    },
+    "the construction of the Panama-Pacific International Exposition": {
+      "reason": "Long-form generation word-count QC failed: 2543 words",
+      "at": "2026-08-24T04:12:23.913539+00:00"
+    },
+    "the Kon-Tiki expedition": {
+      "reason": "Groq request failed HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m08vh3saenhvmh1qk9bgw0qx` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 198521, Requested 1643. Please try again in 1m10.848s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}\n",
+      "at": "2026-08-24T04:18:25.747398+00:00"
+    },
+    "the invention of the elevator": {
+      "reason": "Groq request failed HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m08vh3saenhvmh1qk9bgw0qx` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199750, Requested 1644. Please try again in 10m2.208s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}\n",
+      "at": "2026-08-24T04:20:53.332127+00:00"
+    },
+    "the Apollo 11 moon landing": {
+      "reason": "Groq request failed HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m08vh3saenhvmh1qk9bgw0qx` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199582, Requested 1576. Please try again in 8m20.256s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}\n",
+      "at": "2026-08-24T04:22:05.565236+00:00"
+    },
+    "the fall of the Berlin Wall": {
+      "reason": "Groq request failed HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m08vh3saenhvmh1qk9bgw0qx` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199415, Requested 3420. Please try again in 20m24.72s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}\n",
+      "at": "2026-08-24T04:23:17.758701+00:00"
+    },
+    "the Wright brothers' first flight": {
+      "reason": "Groq request failed HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m08vh3saenhvmh1qk9bgw0qx` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199248, Requested 3420. Please try again in 19m12.576s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}\n",
+      "at": "2026-08-24T04:24:29.978321+00:00"
+    }
+  }
 }
