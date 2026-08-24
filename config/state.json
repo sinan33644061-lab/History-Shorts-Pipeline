@@ -2,30 +2,8 @@
   "published_topics": [
     "the construction of the Eiffel Tower",
     "the construction of the Golden Gate Bridge",
-    "the Dust Bowl migration",
-    "the first heart transplant"
+    "the Dust Bowl migration"
   ],
-  "topic_cursor": 38,
-  "skipped_topics": {
-    "the Montgolfier brothers' first balloon flight": {
-      "reason": "Groq request failed HTTP 429: {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m08vh3saenhvmh1qk9bgw0qx` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Used 6686, Requested 1648. Please try again in 2.505s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}\n",
-      "at": "2026-08-24T03:33:47.196529+00:00"
-    },
-    "the construction of the Panama-Pacific International Exposition": {
-      "reason": "Groq request failed HTTP 400: {\"error\":{\"message\":\"Failed to validate JSON. Please adjust your prompt. See 'failed_generation' for more details.\",\"type\":\"invalid_request_error\",\"code\":\"json_validate_failed\",\"failed_generation\":\"\"}}\n",
-      "at": "2026-08-24T03:35:30.436361+00:00"
-    },
-    "the Kon-Tiki expedition": {
-      "reason": "Groq request failed HTTP 400: {\"error\":{\"message\":\"Failed to validate JSON. Please adjust your prompt. See 'failed_generation' for more details.\",\"type\":\"invalid_request_error\",\"code\":\"json_validate_failed\",\"failed_generation\":\"\"}}\n",
-      "at": "2026-08-24T03:38:46.337046+00:00"
-    },
-    "the Homestead Strike of 1892": {
-      "reason": "Long-form outline must contain exactly 9 chapters",
-      "at": "2026-08-24T03:39:05.463915+00:00"
-    },
-    "the Wright brothers' first flight": {
-      "reason": "Groq request failed HTTP 400: {\"error\":{\"message\":\"Failed to validate JSON. Please adjust your prompt. See 'failed_generation' for more details.\",\"type\":\"invalid_request_error\",\"code\":\"json_validate_failed\",\"failed_generation\":\"\"}}\n",
-      "at": "2026-08-24T03:42:42.056372+00:00"
-    }
-  }
+  "topic_cursor": 37,
+  "skipped_topics": {}
 }

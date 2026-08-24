@@ -16,7 +16,15 @@ def _request(api_key:str,system:str,user:str,max_tokens:int,retries:int=2):
     last=None
     for attempt in range(retries):
         try:
-            r=requests.post(GROQ_API_URL,headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json"},json={"model":GROQ_MODEL,"messages":[{"role":"system","content":system},{"role":"user","content":user}],"temperature":0.3,"max_tokens":max_tokens,"response_format":{"type":"json_object"}},timeout=180);last=r
+            # GROQ_MODEL (openai/gpt-oss-120b) is a reasoning model: by default it spends part of
+            # its token budget on hidden chain-of-thought before writing the actual answer. For a
+            # long, structured JSON ask like our outline/chapter prompts, reasoning can consume
+            # the *entire* max_tokens budget, leaving zero tokens for the real output -- which
+            # Groq then rejects as invalid JSON with an EMPTY failed_generation (exactly what we
+            # were seeing; this is a known, reported failure mode for this model, not truncation).
+            # Raising max_tokens alone doesn't fix it, since reasoning just expands to fill
+            # whatever room it's given. reasoning_effort="low" caps that overhead directly.
+            r=requests.post(GROQ_API_URL,headers={"Authorization":f"Bearer {api_key}","Content-Type":"application/json"},json={"model":GROQ_MODEL,"messages":[{"role":"system","content":system},{"role":"user","content":user}],"temperature":0.3,"max_tokens":max_tokens,"response_format":{"type":"json_object"},"reasoning_effort":"low"},timeout=180);last=r
             if r.ok:return r
             if r.status_code in (429,500,502,503,504):
                 wait=min(120,12*(attempt+1));log.warning("Groq transient error %s; waiting %ss",r.status_code,wait);time.sleep(wait);continue

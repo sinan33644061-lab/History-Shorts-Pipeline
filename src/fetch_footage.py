@@ -38,9 +38,18 @@ def _relevance(query,doc):
 
 def _query_variants(query):
     words=[w for w in query.replace(","," ").split() if w];variants=[query]
-    if len(words)>4:variants.append(" ".join(words[:4]))
-    if len(words)>2:variants.append(" ".join(words[-3:]))
-    if len(words)>1:variants.append(" ".join(words[:2]))
+    def _add(v):
+        # The programmatic word-count slices below routinely land on stopword-heavy fragments
+        # for topics phrased like "the first X" / "the sinking of X" -- e.g. "the first" reduces
+        # to a single meaningful term ("first"), which is common enough to spuriously match
+        # almost anything (a flower stock clip tagged "...summer verses the first" matched a
+        # heart-transplant beat this way). Only keep a sliced variant if it still carries at
+        # least two real search terms; the untouched original query above is always kept
+        # regardless, since that's the actual beat-authored text, not a generic slice.
+        if len(_terms(v))>=2:variants.append(v)
+    if len(words)>4:_add(" ".join(words[:4]))
+    if len(words)>2:_add(" ".join(words[-3:]))
+    if len(words)>1:_add(" ".join(words[:2]))
     q=query.lower()
     if "construction" in q and "tower" in q:variants += ["Eiffel Tower construction","Eiffel Tower workers","Paris 1889 Eiffel"]
     if any(x in q for x in ("apollo","moon","lunar")):variants += ["Apollo 11","Apollo astronauts","NASA Apollo","moon landing","Saturn V"]

@@ -18,28 +18,41 @@ def _trim_or_loop_to_duration(src:Path,dest:Path,target_duration:float,long_form
 
 def _mux_beat(video_only:Path,audio:Path,dest:Path)->None:run(["ffmpeg","-y","-i",str(video_only),"-i",str(audio),"-c:v","copy","-c:a","aac","-b:a","192k","-shortest",str(dest)])
 
-def _write_srt(beats:list[dict],dest:Path,long_form:bool=False)->None:
+def _ass_escape(text:str)->str:
+    return text.replace("\\","\\\\").replace("{","\\{").replace("}","\\}")
+
+def _write_ass(beats:list[dict],dest:Path,long_form:bool=False)->None:
+    # Previously this wrote a plain .srt and relied on ffmpeg's subtitles filter + force_style
+    # to size/position it. In practice ffmpeg's SRT->ASS conversion always uses a fixed internal
+    # 384x288 canvas regardless of the real output resolution, and force_style's FontSize/MarginV
+    # are interpreted against THAT canvas, not the actual 1080x1920 (or 1920x1080) frame. That
+    # made the caption size and position essentially unpredictable (confirmed by direct render
+    # tests -- text came out oversized and clipped at the top instead of near the bottom).
+    # Writing a real .ass file with PlayResX/PlayResY set to the actual output size removes all
+    # of that ambiguity: FontSize/Margin values are then exactly what they say, in real pixels.
     def fmt(t:float)->str:
-        h,rem=divmod(t,3600);m,s=divmod(rem,60);ms=int((s-int(s))*1000);return f"{int(h):02d}:{int(m):02d}:{int(s):02d},{ms:03d}"
-    lines=[];t=0.0;cue=1
+        h,rem=divmod(t,3600);m,s=divmod(rem,60);cs=int((s-int(s))*100);return f"{int(h)}:{int(m):02d}:{int(s):02d}.{cs:02d}"
+    width,height=LONG_SIZE if long_form else SHORT_SIZE
+    if long_form:font_size,primary,outline_colour,outline,shadow,margin_l,margin_r,margin_v=36,"&H00F5F5F5","&H00101010",2,1,160,160,50
+    else:font_size,primary,outline_colour,outline,shadow,margin_l,margin_r,margin_v=64,"&H00FFFFFF","&H00000000",3,1,90,90,220
+    header=(f"[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\nScaledBorderAndShadow: yes\nYCbCr Matrix: None\n\n"
+            "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            f"Style: Default,Arial,{font_size},{primary},&H000000FF,{outline_colour},&H00000000,0,0,0,0,100,100,0,0,1,{outline},{shadow},2,{margin_l},{margin_r},{margin_v},1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    events=[];t=0.0
     for beat in beats:
         words=beat["line"].split();chunk_size=10 if long_form else 4;chunks=[" ".join(words[j:j+chunk_size]) for j in range(0,len(words),chunk_size)] or [beat["line"]];chunk_duration=beat["duration"]/len(chunks)
-        for chunk in chunks:lines += [str(cue),f"{fmt(t)} --> {fmt(t+chunk_duration)}",chunk,""];cue+=1;t+=chunk_duration
-    dest.write_text("\n".join(lines),encoding="utf-8")
+        for chunk in chunks:events.append(f"Dialogue: 0,{fmt(t)},{fmt(t+chunk_duration)},Default,,0,0,0,,{_ass_escape(chunk)}");t+=chunk_duration
+    dest.write_text(header+"\n".join(events)+"\n",encoding="utf-8")
 
 def assemble(beats:list[dict],footage_paths:list[Path],work_dir:Path,out_path:Path,long_form:bool=False)->Path:
     beat_clips=[]
     for i,(beat,footage) in enumerate(zip(beats,footage_paths)):
         trimmed=work_dir/f"trimmed_{i}.mp4";muxed=work_dir/f"beat_{i}.mp4";_trim_or_loop_to_duration(footage,trimmed,beat["duration"],long_form,i);_mux_beat(trimmed,Path(beat["audio_path"]),muxed);beat_clips.append(muxed)
     concat_list=work_dir/"concat.txt";concat_list.write_text("\n".join(f"file '{c.resolve()}'" for c in beat_clips),encoding="utf-8");concatenated=work_dir/"concatenated.mp4";run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat_list),"-c","copy",str(concatenated)])
-    srt_path=work_dir/"captions.srt";_write_srt(beats,srt_path,long_form)
-    # FontSize was 15 (long-form, 1920x1080) / 11 (Shorts, 1080x1920) -- ffmpeg's subtitles filter
-    # sizes ASS FontSize against the actual output resolution, so those values rendered as
-    # borderline-invisible text. 64/36 are in the normal legible range for these canvases; Outline
-    # bumped slightly too since larger text needs a heavier stroke to stay readable over footage.
-    style=("FontSize=36,PrimaryColour=&H00F5F5F5,OutlineColour=&H00101010,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=50,MarginL=160,MarginR=160" if long_form else "FontSize=64,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV=220,MarginL=90,MarginR=90")
+    ass_path=work_dir/"captions.ass";_write_ass(beats,ass_path,long_form)
     aspect="16:9" if long_form else "9:16"
-    run(["ffmpeg","-y","-i",str(concatenated),"-vf",f"subtitles={srt_path}:force_style='{style}'","-c:v","libx264","-crf","18","-preset","medium","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-r","30","-aspect",aspect,str(out_path)])
+    run(["ffmpeg","-y","-i",str(concatenated),"-vf",f"subtitles={ass_path}","-c:v","libx264","-crf","18","-preset","medium","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-r","30","-aspect",aspect,str(out_path)])
     duration=get_duration(out_path);log.info("Final %s video written to %s (%.1fs)","long-form" if long_form else "Short",out_path,duration);return out_path
 
 def make_thumbnail(video_path:Path,title:str,dest:Path,thumbnail_text:str|None=None)->Path:

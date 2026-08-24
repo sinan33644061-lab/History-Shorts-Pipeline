@@ -33,6 +33,13 @@ def _as_text(value)->str:
     if isinstance(value,list):return " ".join(_as_text(x) for x in value)
     if isinstance(value,dict):return " ".join(_as_text(v) for v in value.values())
     return str(value)
+def _first_str(value):
+    """Some Europeana fields (edmIsShownBy/edmPreview) come back as a plain string for some
+    records and a list of strings for others. Passing the raw list straight to requests.get()
+    fails with a cryptic 'No connection adapters were found for [...]' every time it happens."""
+    if isinstance(value,list):
+        return next((x for x in value if x),None)
+    return value or None
 def _score(query:str,title:str,description:str="")->int:
     q=_terms(query);t=_terms(title);d=_terms(description);return sum(10 if x in t else 3 if x in d else 0 for x in q)
 def _relevant(query:str,title:str,description:str="",minimum:int=10)->bool:
@@ -56,7 +63,12 @@ def search_europeana(query,cache_dir,api_key=None):
     if not api_key:log.info("Europeana skipped: EUROPEANA_API_KEY is not configured");return []
     data=_get_json("https://api.europeana.eu/record/v2/search.json",{"wskey":api_key,"query":query,"rows":12,"profile":"rich"},cache_dir);out=[]
     for item in (data or {}).get("items",[]):
-        rights=_as_text(item.get("rights"));url=item.get("edmIsShownBy") or item.get("edmPreview");title=_as_text(item.get("title"));desc=_as_text(item.get("dcDescription"))
+        rights=_as_text(item.get("rights"))
+        # edmIsShownBy/edmPreview can come back as either a plain string or a list of strings
+        # depending on the record -- passing the raw list straight to requests.get() blew up
+        # with "No connection adapters were found for [...]" every single time it happened.
+        url=_first_str(item.get("edmIsShownBy")) or _first_str(item.get("edmPreview"))
+        title=_as_text(item.get("title"));desc=_as_text(item.get("dcDescription"))
         if url and any(x in rights.lower() for x in ("creativecommons.org","public domain","creativecommons")) and _relevant(query,title,desc):out.append({"source":"europeana","kind":"still","title":title,"url":url,"license":rights,"score":_score(query,title,desc)})
     return sorted(out,key=lambda x:-x["score"])[:4]
 
