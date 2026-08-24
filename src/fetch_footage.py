@@ -103,12 +103,14 @@ def _record_source(used_sources,source):
 def _source_used(used_sources,key):
     return key in used_sources if isinstance(used_sources,set) else False
 
-def fetch_clip_for_beat(query,fallback_query,out_dir,index,duration=None,used_sources=None,disabled_sources=None):
-    used_sources=used_sources if used_sources is not None else {};disabled_sources=disabled_sources if disabled_sources is not None else set();cache=out_dir/".cache";out_dir.mkdir(parents=True,exist_ok=True)
+def fetch_clip_for_beat(query,fallback_query,out_dir,index,duration=None,used_sources=None,disabled_sources=None,probe_only=False):
+    used_sources=used_sources if used_sources is not None else {};disabled_sources=disabled_sources if disabled_sources is not None else set();cache=out_dir/".cache"
+    if not probe_only:out_dir.mkdir(parents=True,exist_ok=True)
     archive_failures=0
     for doc,url,size in _candidate_items(query,fallback_query,cache)[:MAX_CANDIDATES]:
         ident=doc.get("identifier")
         if _source_used(used_sources,ident):continue
+        if probe_only:_record_source(used_sources,"archive");return True
         try:p=_download(url,out_dir/f"raw_{index}.mp4");_record_source(used_sources,"archive");return p
         except requests.RequestException as exc:
             archive_failures+=1;log.warning("Archive candidate failed (%d/2): %s",archive_failures,exc)
@@ -122,8 +124,15 @@ def fetch_clip_for_beat(query,fallback_query,out_dir,index,duration=None,used_so
             source=item.get("source","unknown");key=f"{source}:{item.get('url')}"
             if source in disabled_sources or key in seen or _source_used(used_sources,key):continue
             seen.add(key);items.append(item)
+    # Query variants are searched separately and were previously just concatenated in the order
+    # tried, so the loop below picked the first item that happened to download successfully --
+    # not the most relevant one. A high-scoring match from a later/looser fallback variant could
+    # lose to a barely-relevant item from an earlier variant purely because it downloaded first.
+    # Sorting once, globally, by relevance score before attempting downloads fixes that.
+    items.sort(key=lambda x:-x.get("score",0))
     for item in items:
         source=item.get("source","unknown");url=item.get("url")
+        if probe_only:_record_source(used_sources,source);return True
         try:
             if item.get("kind")=="video":
                 p=_download(url,out_dir/f"raw_{index}.mp4",max_bytes=MAX_VIDEO_BYTES,timeout=(15,90));_record_source(used_sources,source);log.info("Selected %s video: %s",source,item.get("title"));return p

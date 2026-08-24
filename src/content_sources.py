@@ -9,18 +9,22 @@ SOURCE_LIMITS={"loc":6,"wikimedia":4,"europeana":4,"nasa":4,"pexels":4,"pixabay"
 SOURCE_ORDER=("nasa","loc","europeana","pexels","pixabay","wikimedia")
 
 def _cache(root:Path,q:str):root.mkdir(parents=True,exist_ok=True);return root/(hashlib.sha256(q.lower().encode()).hexdigest()[:20]+".json")
-def _get_json(url:str,params:dict,cache_dir:Path,headers=None,timeout=(8,15)):
+def _get_json(url:str,params:dict,cache_dir:Path,headers=None,timeout=(8,20),retries:int=2):
     p=_cache(cache_dir,url+json.dumps(params,sort_keys=True))
     if p.exists() and time.time()-p.stat().st_mtime<CACHE_TTL:
         try:return json.loads(p.read_text())
         except Exception:pass
-    try:
-        r=requests.get(url,params=params,headers=headers or UA,timeout=timeout);r.raise_for_status();data=r.json();p.write_text(json.dumps(data),encoding="utf-8");return data
-    except requests.RequestException as e:
-        log.warning("Content source unavailable %s: %s",url,e)
-        if p.exists():
-            try:return json.loads(p.read_text())
-            except Exception:pass
+    last=None
+    for attempt in range(retries):
+        try:
+            r=requests.get(url,params=params,headers=headers or UA,timeout=timeout);r.raise_for_status();data=r.json();p.write_text(json.dumps(data),encoding="utf-8");return data
+        except requests.RequestException as e:
+            last=e
+            if attempt<retries-1:time.sleep(1.5);continue
+    log.warning("Content source unavailable %s: %s",url,last)
+    if p.exists():
+        try:return json.loads(p.read_text())
+        except Exception:pass
     return None
 
 def _terms(text:str)->set[str]:return {x.lower() for x in re.findall(r"[a-z0-9]+",str(text)) if len(x)>2}
@@ -35,6 +39,10 @@ def _relevant(query:str,title:str,description:str="",minimum:int=10)->bool:
     q=_terms(query);t=_terms(title);d=_terms(description);score=_score(query,title,description);matches=q & (t|d)
     if score<minimum or not matches:return False
     if len(q)>=2 and not (q & t):return False
+    # A query with 3+ meaningful words matching on just one incidental shared word (e.g. a
+    # keyboard/office stock clip tagged "job" matching a "crowded camps, job signs" query) is
+    # usually a false positive, not a real match -- require at least two overlapping terms.
+    if len(q)>=3 and len(matches)<2:return False
     return True
 
 def search_wikimedia(query,cache_dir):
@@ -74,8 +82,13 @@ def search_pexels(query,cache_dir,api_key=None):
     if not api_key:log.info("Pexels skipped: PEXELS_API_KEY is not configured");return []
     data=_get_json("https://api.pexels.com/videos/search",{"query":query,"per_page":12,"orientation":"landscape"},cache_dir,headers={"Authorization":api_key,"User-Agent":UA["User-Agent"]});out=[]
     for v in (data or {}).get("videos",[]):
-        files=sorted([f for f in (v.get("video_files") or []) if f.get("link") and f.get("width",0)>=1280],key=lambda f:f.get("width",0),reverse=True);title=_as_text(v.get("url") or query)
-        if files:out.append({"source":"pexels","kind":"video","title":title,"url":files[0]["link"],"license":"Pexels license","score":_score(query,title,query)})
+        files=sorted([f for f in (v.get("video_files") or []) if f.get("link") and f.get("width",0)>=1280],key=lambda f:f.get("width",0),reverse=True);title=_as_text(v.get("url") or "")
+        # Was: _score(query, title, query) -- passing the query itself as the "description"
+        # guarantees a match against itself, which both defeated relevance filtering and
+        # artificially inflated pexels/pixabay scores above sources that were actually checked
+        # (wikimedia/europeana/nasa/loc). Pexels gives us little text besides the URL slug, so we
+        # use a slightly lower bar than the default, but we still require a real match.
+        if files and _relevant(query,title,minimum=8):out.append({"source":"pexels","kind":"video","title":title,"url":files[0]["link"],"license":"Pexels license","score":_score(query,title)})
     return out[:4]
 
 def search_pixabay(query,cache_dir,api_key=None):
@@ -83,7 +96,7 @@ def search_pixabay(query,cache_dir,api_key=None):
     data=_get_json("https://pixabay.com/api/videos/",{"key":api_key,"q":query,"per_page":12,"safesearch":"true"},cache_dir);out=[]
     for v in (data or {}).get("hits",[]):
         title=_as_text(v.get("tags"));best=(v.get("videos") or {}).get("large") or (v.get("videos") or {}).get("medium") or (v.get("videos") or {}).get("small")
-        if best and best.get("url"):out.append({"source":"pixabay","kind":"video","title":title,"url":best["url"],"license":"Pixabay Content License","score":_score(query,title,query)})
+        if best and best.get("url") and _relevant(query,title,minimum=8):out.append({"source":"pixabay","kind":"video","title":title,"url":best["url"],"license":"Pixabay Content License","score":_score(query,title)})
     return out[:4]
 
 def search_all(query,cache_dir,europeana_key=None,nasa_key=None,pexels_key=None,pixabay_key=None,used_sources=None):

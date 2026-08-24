@@ -11,6 +11,11 @@ from upload_youtube import upload_short, upload_long
 from utils import ensure_dir, log
 ROOT=Path(__file__).resolve().parent.parent; TOPICS_FILE=ROOT/"config"/"topics.json"; STATE_FILE=ROOT/"config"/"state.json"; CHECKPOINT_DIR=ROOT/"config"/".longform_checkpoints"
 SOURCE_CREDIT="\n\nHistorical footage and imagery are selected from public-domain, CC/CC0, or otherwise rights-cleared sources. Credits are retained where available."; LONG_FORM_INTERVAL_HOURS=48; MIN_LONG_SECONDS=25*60; MAX_LONG_SECONDS=35*60; MAX_TOPIC_ATTEMPTS=15; PREFLIGHT_BEATS=2
+# Most failures logged here are transient (Groq rate limits, one-off truncated JSON, a flaky
+# footage host) rather than a real problem with the topic itself. Blacklisting forever meant
+# the entire topic pool could (and did) get exhausted in a single day. A topic becomes eligible
+# again after this many hours instead.
+SKIP_RETRY_HOURS=24
 
 def _probe(path):
     p=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-show_entries","stream=width,height","-of","json",str(path)],capture_output=True,text=True,check=True);d=json.loads(p.stdout);duration=float((d.get("format") or {}).get("duration",0));streams=d.get("streams") or [];v=next((x for x in streams if x.get("width") and x.get("height")),{});return duration,int(v.get("width",0)),int(v.get("height",0))
@@ -30,9 +35,21 @@ def _record_long_form_publish(s):s["last_longform_publish"]=datetime.now(timezon
 def _mark_topic_failed(s,t,r):s.setdefault("skipped_topics",{})[t]={"reason":r,"at":datetime.now(timezone.utc).isoformat()};_save_state(s)
 def _topics():
     data=json.loads(TOPICS_FILE.read_text(encoding="utf-8"));return data.get("topics",[]) if isinstance(data,dict) else data
+def _active_failed_topics(s):
+    """Topics still inside their retry cooldown. Anything older than SKIP_RETRY_HOURS -- or with
+    a missing/unparseable timestamp -- is treated as eligible again rather than lost forever."""
+    now=datetime.now(timezone.utc);out=set()
+    for t,info in s.get("skipped_topics",{}).items():
+        stamp=(info or {}).get("at")
+        try:
+            at=datetime.fromisoformat(stamp.replace("Z","+00:00"))
+            if (now-at).total_seconds()/3600<SKIP_RETRY_HOURS:out.add(t)
+        except (AttributeError,ValueError,TypeError):
+            continue
+    return out
 def _candidate_topics(s,preferred=None):
     if preferred:return [preferred]
-    topics=_topics();failed=set(s.get("skipped_topics",{}));published=set(s.get("published_topics",[]));cursor=int(s.get("topic_cursor",0));out=[]
+    topics=_topics();failed=_active_failed_topics(s);published=set(s.get("published_topics",[]));cursor=int(s.get("topic_cursor",0));out=[]
     if CHECKPOINT_DIR.exists():
         for cp in CHECKPOINT_DIR.glob("*.json"):
             try:
@@ -53,9 +70,13 @@ def _mark_published(s,t):
     _save_state(s)
 
 def _preflight(topic,script,work):
-    d=ensure_dir(work/"preflight");used={};disabled=set()
+    # probe_only=True checks that a usable candidate exists (search/metadata calls only) without
+    # downloading the actual media -- previously this fully downloaded real footage files here
+    # and then _build() downloaded the *same* footage again right after, doubling bandwidth/time
+    # and burning through rate-limited APIs twice as fast for no benefit.
+    used={};disabled=set()
     for i,b in enumerate(script["beats"][:PREFLIGHT_BEATS]):
-        if fetch_clip_for_beat(b["footage_query"],topic,d,i,duration=1.0,used_sources=used,disabled_sources=disabled) is None:return False
+        if fetch_clip_for_beat(b["footage_query"],topic,work/"preflight",i,duration=1.0,used_sources=used,disabled_sources=disabled,probe_only=True) is None:return False
     return True
 
 def _build(topic,work,long_form):
@@ -76,7 +97,9 @@ def _try_topics(s,root,long_form,preferred=None):
         except (RuntimeError,ValueError,KeyError,json.JSONDecodeError) as exc:
             cp=CHECKPOINT_DIR/(topic.lower().replace(" ","_")+".json")
             if long_form and cp.exists():log.warning("Deferring unfinished long-form '%s' without marking topic failed: %s",topic,exc)
-            else:_mark_topic_failed(s,topic,str(exc))
+            else:
+                log.warning("Topic '%s' failed (%s), will retry after %dh: %s",topic,'long-form' if long_form else 'Short',SKIP_RETRY_HOURS,exc)
+                _mark_topic_failed(s,topic,str(exc))
     return None,None,None
 
 def _validate_long(path,thumb):

@@ -20,7 +20,14 @@ def _request(api_key:str,system:str,user:str,max_tokens:int,retries:int=2):
             if r.ok:return r
             if r.status_code in (429,500,502,503,504):
                 wait=min(120,12*(attempt+1));log.warning("Groq transient error %s; waiting %ss",r.status_code,wait);time.sleep(wait);continue
-            if r.status_code in (400,413):return r
+            if r.status_code==400:
+                # Usually means the model's JSON got cut off mid-generation (token limit) or
+                # briefly malformed output -- often succeeds on a plain retry. Only give up on
+                # the final attempt.
+                if attempt<retries-1:
+                    log.warning("Groq 400 (likely truncated/invalid JSON); retrying (%d/%d)",attempt+1,retries);time.sleep(4);continue
+                return r
+            if r.status_code==413:return r
             r.raise_for_status()
         except requests.RequestException as exc:
             last=exc;time.sleep(min(60,10*(attempt+1)))
@@ -50,7 +57,11 @@ def _build_long(topic,api_key):
         except Exception:checkpoint={};completed=[];outline=None
     else:checkpoint={};completed=[];outline=None
     if outline is None:
-        outline=_json_response(_request(api_key,OUTLINE_PROMPT,f"Topic: {topic}",1800,2))
+        # 9 chapters x (title + 6 beat topics) + title/description/tags/thumbnail_text easily
+        # needs 2500-3500+ tokens; 1800 was too tight and caused frequent mid-JSON truncation
+        # (Groq's HTTP 400 json_validate_failed). Also give this call its own extra retry since
+        # a failure here throws away the whole video, not just one beat.
+        outline=_json_response(_request(api_key,OUTLINE_PROMPT,f"Topic: {topic}",3200,3))
         if not isinstance(outline,dict):raise ValueError("Long-form outline must be an object")
         chapters=outline.get("chapters")
         if not isinstance(chapters,list) or len(chapters)!=9:raise ValueError("Long-form outline must contain exactly 9 chapters")
@@ -61,7 +72,7 @@ def _build_long(topic,api_key):
         if not isinstance(ch,dict):raise ValueError("Invalid chapter outline")
         title=ch.get("title",f"Chapter {i+1}");topics=ch.get("beat_topics") or ch.get("topics") or []
         user=f"Documentary topic: {topic}\nChapter {i+1}: {title}\nChapter topics: {json.dumps(topics)}\nReturn ONLY a JSON object with exactly 6 beats."
-        raw=_json_response(_request(api_key,CHAPTER_PROMPT,user,1000,2));beats=_normalize_beats(raw.get("beats",[]) if isinstance(raw,dict) else raw)
+        raw=_json_response(_request(api_key,CHAPTER_PROMPT,user,1400,3));beats=_normalize_beats(raw.get("beats",[]) if isinstance(raw,dict) else raw)
         if len(beats)!=6:raise ValueError(f"Chapter {i+1} produced {len(beats)} beats instead of 6")
         completed.append(beats);checkpoint["completed"]=completed;cp.write_text(json.dumps(checkpoint,indent=2),encoding="utf-8");all_beats.extend(beats);log.info("Generated chapter %d/%d: %s (%d beats)",i+1,len(chapters),title,len(beats));time.sleep(3)
     word_count=sum(len(str(b.get("line","")).split()) for b in all_beats)

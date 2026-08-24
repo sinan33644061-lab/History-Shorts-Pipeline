@@ -33,7 +33,11 @@ def assemble(beats:list[dict],footage_paths:list[Path],work_dir:Path,out_path:Pa
         trimmed=work_dir/f"trimmed_{i}.mp4";muxed=work_dir/f"beat_{i}.mp4";_trim_or_loop_to_duration(footage,trimmed,beat["duration"],long_form,i);_mux_beat(trimmed,Path(beat["audio_path"]),muxed);beat_clips.append(muxed)
     concat_list=work_dir/"concat.txt";concat_list.write_text("\n".join(f"file '{c.resolve()}'" for c in beat_clips),encoding="utf-8");concatenated=work_dir/"concatenated.mp4";run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat_list),"-c","copy",str(concatenated)])
     srt_path=work_dir/"captions.srt";_write_srt(beats,srt_path,long_form)
-    style=("FontSize=15,PrimaryColour=&H00F5F5F5,OutlineColour=&H00101010,BorderStyle=1,Outline=1,Shadow=1,Alignment=2,MarginV=42,MarginL=160,MarginR=160" if long_form else "FontSize=11,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1,Shadow=1,Alignment=2,MarginV=260,MarginL=180,MarginR=180")
+    # FontSize was 15 (long-form, 1920x1080) / 11 (Shorts, 1080x1920) -- ffmpeg's subtitles filter
+    # sizes ASS FontSize against the actual output resolution, so those values rendered as
+    # borderline-invisible text. 64/36 are in the normal legible range for these canvases; Outline
+    # bumped slightly too since larger text needs a heavier stroke to stay readable over footage.
+    style=("FontSize=36,PrimaryColour=&H00F5F5F5,OutlineColour=&H00101010,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=50,MarginL=160,MarginR=160" if long_form else "FontSize=64,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV=220,MarginL=90,MarginR=90")
     aspect="16:9" if long_form else "9:16"
     run(["ffmpeg","-y","-i",str(concatenated),"-vf",f"subtitles={srt_path}:force_style='{style}'","-c:v","libx264","-crf","18","-preset","medium","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-r","30","-aspect",aspect,str(out_path)])
     duration=get_duration(out_path);log.info("Final %s video written to %s (%.1fs)","long-form" if long_form else "Short",out_path,duration);return out_path
